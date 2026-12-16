@@ -175,7 +175,7 @@ window.addEventListener('error',function(ev){try{if(window.__errShown)return;win
 var QUESTIONS=JSON.parse(document.getElementById('qdata').textContent);
 var HIERARCHY=JSON.parse(document.getElementById('hdata').textContent);
 var H=HIERARCHY.hierarchy;var AVAIL_SUBS=HIERARCHY.avail_subs;
-var state={practice:{list:[],idx:0,isWrong:false},random:{list:[],idx:0},exam:{list:[],idx:0,answers:{},timer:null,timeLeft:0,submitted:false},baoming:{list:[],idx:0},wrong:safeParse(safeGet('wrongQuestions'),[]),wrongCorrectCount:safeParse(safeGet('wrongCorrectCount'),{}),sel:{home:{},practice:{},random:{},exam:{},baoming:{}}};
+var state={practice:{list:[],idx:0,isWrong:false,fullPool:[],offset:0,batchSize:10},random:{list:[],idx:0},exam:{list:[],idx:0,answers:{},timer:null,timeLeft:0,submitted:false},baoming:{list:[],idx:0},wrong:safeParse(safeGet('wrongQuestions'),[]),wrongCorrectCount:safeParse(safeGet('wrongCorrectCount'),{}),sel:{home:{},practice:{},random:{},exam:{},baoming:{}}};
 if(!Array.isArray(state.wrong))state.wrong=[];if(!state.wrongCorrectCount||typeof state.wrongCorrectCount!=='object')state.wrongCorrectCount={};
 var multiSelected={};
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},2000)}
@@ -432,7 +432,7 @@ function homeStart(mode){
   loadSelection(mode);
   var pool=getSelectedQuestions(mode);
   if(pool.length===0){toast('请先在首页完成考试范围选择');return}
-  if(mode==='practice'){var pc=10;var pcSel=document.getElementById('pc');if(pcSel)pc=parseInt(pcSel.value);if(pc>0&&pool.length>pc)pool=pool.slice(0,pc);document.getElementById('proSelector_practice').style.display='none';state.practice.list=pool;state.practice.isWrong=false;var savedLen=parseInt(safeGet('practicePoolLen')||'0');var savedIdx=parseInt(safeGet('practiceIdx')||'0');if(savedLen===pool.length&&savedIdx<pool.length){state.practice.idx=savedIdx;toast('从第'+(savedIdx+1)+'题继续')}else{state.practice.idx=0}slideDir='right';renderPractice()}
+  if(mode==='practice'){startPractice(pool)}
   else if(mode==='random'){var count=50;document.getElementById('proSelector_random').style.display='none';state.random.list=shuffle(pool).slice(0,Math.min(count,pool.length));state.random.idx=0;renderRandom()}
   else if(mode==='exam'){var examPool=buildExamPool(pool);state.exam.list=examPool;state.exam.idx=0;state.exam.answers={};state.exam.timeLeft=60*60;state.exam.submitted=false;document.getElementById('proSelector_exam').style.display='none';renderExam();startExamTimer()}
   else if(mode==='baoming'){var bmPool=pool.filter(function(q){return q.g==='保命题'});if(bmPool.length===0){toast('所选范围没有保命题');return}document.getElementById('proSelector_baoming').style.display='none';state.baoming.list=bmPool;state.baoming.idx=0;slideDir='right';renderBaoming()}
@@ -458,13 +458,79 @@ function buildExamPool(pool){
 
 function initExam(){var pool=getSelectedQuestions('exam');if(pool.length===0){toast('请先完成选择');return}var examPool=buildExamPool(pool);if(examPool.length===0){toast('题目不足');return}state.exam.list=examPool;state.exam.idx=0;state.exam.answers={};state.exam.timeLeft=60*60;state.exam.submitted=false;document.getElementById('proSelector_exam').style.display='none';renderExam();startExamTimer()}
 
-function initPractice(){var pool=getSelectedQuestions('practice');if(pool.length===0){toast('请先完成选择');return}var count=parseInt(document.getElementById('pc')?document.getElementById('pc').value:'10');if(count>0&&pool.length>count)pool=pool.slice(0,count);document.getElementById('proSelector_practice').style.display='none';state.practice.list=pool;state.practice.isWrong=false;var savedLen=parseInt(safeGet('practicePoolLen')||'0');var savedIdx=parseInt(safeGet('practiceIdx')||'0');if(savedLen===pool.length&&savedIdx<pool.length){state.practice.idx=savedIdx;toast('从第'+(savedIdx+1)+'题继续')}else{state.practice.idx=0}slideDir='right';renderPractice()}
-function savePracticePos(){if(state.practice.list.length>0){safeSet('practiceIdx',String(state.practice.idx));safeSet('practicePoolLen',String(state.practice.list.length))}}
+function startPractice(pool){
+  if(!pool.length){toast('请先完成选择');return}
+  var pcEl=document.getElementById('pc');
+  var count=pcEl?parseInt(pcEl.value):10;
+  if(!count||count<=0)count=pool.length;
+  count=Math.min(count,pool.length);
+  document.getElementById('proSelector_practice').style.display='none';
+  state.practice.fullPool=pool;
+  state.practice.batchSize=count;
+  state.practice.isWrong=false;
+  var savedTotal=parseInt(safeGet('practiceTotal')||'0');
+  var savedGlobal=parseInt(safeGet('practiceGlobalIdx')||'0');
+  var savedBatch=parseInt(safeGet('practiceBatchSize')||'0');
+  if(savedTotal===pool.length && savedGlobal>=0 && savedGlobal<pool.length && savedBatch===count){
+    var off=Math.floor(savedGlobal/count)*count;
+    state.practice.offset=off;
+    state.practice.list=pool.slice(off,Math.min(off+count,pool.length));
+    state.practice.idx=savedGlobal-off;
+    toast('从第'+(savedGlobal+1)+'题继续');
+  }else{
+    state.practice.offset=0;
+    state.practice.list=pool.slice(0,count);
+    state.practice.idx=0;
+  }
+  slideDir='right';renderPractice();
+}
+function initPractice(){var pool=getSelectedQuestions('practice');if(pool.length===0){toast('请先完成选择');return}startPractice(pool)}
+function savePracticePos(){
+  var pr=state.practice;
+  if(pr.list.length>0){
+    safeSet('practiceGlobalIdx',String(pr.offset+pr.idx));
+    safeSet('practiceTotal',String(pr.fullPool.length));
+    safeSet('practiceBatchSize',String(pr.batchSize));
+  }
+}
 var slideDir='right';
-function renderPractice(){var area=document.getElementById('practiceArea');if(state.practice.list.length===0){area.innerHTML='';return}var idx=state.practice.idx;var q=state.practice.list[idx];var nav='<div class="q-actions" style="margin-top:16px;"><button class="btn btn-outline" onclick="prevPractice()" '+(idx===0?'disabled':'')+'>上一题</button><button class="btn btn-primary" onclick="nextPractice()" '+(idx>=state.practice.list.length-1?'disabled':'')+'>下一题</button><button class="btn btn-outline" onclick="backToSelection(\'practice\')">重选题目数量</button></div>';var html=progressHtml(idx,state.practice.list.length)+renderQuestion(q,'practice',nav);area.innerHTML=html;var card=area.querySelector('.q-card');if(card)card.classList.add(slideDir==='right'?'q-slide-right':'q-slide-left')}
-function prevPractice(){if(state.practice.idx>0){state.practice.idx--;slideDir='left';renderPractice();savePracticePos()}}
-function nextPractice(){if(state.practice.idx<state.practice.list.length-1){state.practice.idx++;slideDir='right';renderPractice();savePracticePos()}}
-
+function renderPractice(){
+  var area=document.getElementById('practiceArea');
+  var pr=state.practice;
+  if(pr.list.length===0){area.innerHTML='';return}
+  var idx=pr.idx;var q=pr.list[idx];
+  var globalIdx=pr.offset+idx;var total=pr.fullPool.length;
+  var atEnd=globalIdx>=total-1;
+  var nextLabel=(idx>=pr.list.length-1&&!atEnd)?'下一组':'下一题';
+  var nav='<div class="q-actions" style="margin-top:16px;"><button class="btn btn-outline" onclick="prevPractice()" '+(globalIdx===0?'disabled':'')+'>上一题</button><button class="btn btn-primary" onclick="nextPractice()" '+(atEnd?'disabled':'')+'>'+nextLabel+'</button><button class="btn btn-outline" onclick="backToSelection(\'practice\')">重选题目数量</button></div>';
+  var html=progressHtml(globalIdx,total)+renderQuestion(q,'practice',nav);
+  area.innerHTML=html;
+  var card=area.querySelector('.q-card');
+  if(card)card.classList.add(slideDir==='right'?'q-slide-right':'q-slide-left');
+}
+function prevPractice(){
+  var pr=state.practice;
+  if(pr.idx>0){pr.idx--;slideDir='left';renderPractice();savePracticePos();return}
+  if(pr.offset>0){
+    pr.offset=Math.max(0,pr.offset-pr.batchSize);
+    pr.list=pr.fullPool.slice(pr.offset,Math.min(pr.offset+pr.batchSize,pr.fullPool.length));
+    pr.idx=pr.list.length-1;
+    slideDir='left';renderPractice();savePracticePos();
+  }
+}
+function nextPractice(){
+  var pr=state.practice;
+  if(pr.idx<pr.list.length-1){pr.idx++;slideDir='right';renderPractice();savePracticePos();return}
+  if(pr.offset+pr.list.length<pr.fullPool.length){
+    pr.offset=pr.offset+pr.list.length;
+    pr.list=pr.fullPool.slice(pr.offset,Math.min(pr.offset+pr.batchSize,pr.fullPool.length));
+    pr.idx=0;
+    slideDir='right';renderPractice();savePracticePos();
+    toast('继续第 '+(pr.offset+1)+' 题');
+    return;
+  }
+  toast('已到所选范围末尾，共 '+pr.fullPool.length+' 题');
+}
 function initRandom(){var pool=getSelectedQuestions('random');if(pool.length===0){toast('请先完成选择');return}var count=parseInt(document.getElementById('rc').value);document.getElementById('proSelector_random').style.display='none';state.random.list=shuffle(pool).slice(0,Math.min(count,pool.length));state.random.idx=0;renderRandom()}
 function renderRandom(){var area=document.getElementById('randomArea');if(state.random.list.length===0){area.innerHTML='';return}var idx=state.random.idx;var q=state.random.list[idx];var nav='<div class="q-actions" style="margin-top:16px;"><button class="btn btn-outline" onclick="prevRandom()" '+(idx===0?'disabled':'')+'>上一题</button><button class="btn btn-primary" onclick="nextRandom()" '+(idx>=state.random.list.length-1?'disabled':'')+'>下一题</button><button class="btn btn-outline" onclick="backToSelection(\'random\')">重选题目数量</button></div>';var html=progressHtml(idx,state.random.list.length,'随机 ')+renderQuestion(q,'random',nav);area.innerHTML=html;var card=area.querySelector('.q-card');if(card)card.classList.add(slideDir==='right'?'q-slide-right':'q-slide-left')}
 function prevRandom(){if(state.random.idx>0){state.random.idx--;slideDir='left';renderRandom()}}
