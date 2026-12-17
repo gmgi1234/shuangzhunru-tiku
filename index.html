@@ -120,6 +120,21 @@ main{margin:12px auto;padding:0 8px}.card{padding:16px}.hero{padding:24px 16px}.
 .q-tip .tip-edit textarea{width:100%;min-height:80px;padding:8px 10px;border:1px solid #fcd34d;border-radius:8px;font-size:16px;line-height:1.6;font-family:inherit;resize:vertical;background:#fff;color:var(--ink);box-sizing:border-box}
 .q-tip .tip-edit textarea:focus{outline:none;border-color:var(--warning)}
 .q-tip .tip-edit-actions{margin-top:8px;display:flex;gap:8px}
+
+.qmap-wrap{margin-top:10px;border:1px solid var(--rule);border-radius:10px;padding:10px;background:#fafbfc}
+.qmap-stat{font-size:14px;margin-bottom:6px}
+.qmap-legend{font-size:12px;color:var(--muted);margin-bottom:8px}
+.qmap-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #cbd5e1;background:#fff;vertical-align:-2px;margin:0 4px 0 10px}
+.qmap-legend i:first-child{margin-left:0}
+.qmap-legend i.done{background:#c8f0d8;border-color:#6cc892}
+.qmap{max-height:230px;overflow:auto;border:1px solid var(--rule);border-radius:8px;padding:8px;background:#fff}
+.qmap-grid{display:flex;flex-wrap:wrap;gap:5px}
+.qmap-item{min-width:34px;height:28px;padding:0 5px;font-size:12px;line-height:26px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:#475569;cursor:pointer}
+.qmap-item.done{background:#c8f0d8;border-color:#6cc892;color:#146c3a;font-weight:600}
+.qmap-jump{margin-top:8px;font-size:13px;color:var(--muted)}
+.qmap-jump input{width:64px;padding:5px 6px;border:1px solid var(--rule);border-radius:6px;font-size:13px;text-align:center}
+.jump-wrap{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);margin:0 6px}
+.jump-wrap input{width:56px;padding:5px 4px;border:1px solid var(--rule);border-radius:6px;font-size:13px;text-align:center}
 </style>
 </head>
 <body>
@@ -178,6 +193,10 @@ var H=HIERARCHY.hierarchy;var AVAIL_SUBS=HIERARCHY.avail_subs;
 var state={practice:{list:[],idx:0,isWrong:false,fullPool:[],offset:0,batchSize:10},random:{list:[],idx:0},exam:{list:[],idx:0,answers:{},timer:null,timeLeft:0,submitted:false},baoming:{list:[],idx:0},wrong:safeParse(safeGet('wrongQuestions'),[]),wrongCorrectCount:safeParse(safeGet('wrongCorrectCount'),{}),sel:{home:{},practice:{},random:{},exam:{},baoming:{}}};
 if(!Array.isArray(state.wrong))state.wrong=[];if(!state.wrongCorrectCount||typeof state.wrongCorrectCount!=='object')state.wrongCorrectCount={};
 var multiSelected={};
+state.done=safeParse(safeGet('doneQuestions'),{});if(!state.done||typeof state.done!=='object')state.done={};
+var QIDX=null;function qIndexOf(q){if(!QIDX){QIDX=new Map();QUESTIONS.forEach(function(x,k){QIDX.set(x,k)})}var v=QIDX.get(q);return v==null?-1:v}
+function markDone(q){var i=qIndexOf(q);if(i<0)return;if(!state.done[i]){state.done[i]=1;safeSet('doneQuestions',JSON.stringify(state.done))}}
+
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},2000)}
 function toggleMenu(){document.getElementById('navTabs').classList.toggle('show')}
 function showPage(name){document.querySelectorAll('.page').forEach(function(p){p.classList.remove('active')});document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav-tabs li').forEach(function(li){li.classList.toggle('active',li.dataset.page===name)});document.getElementById('navTabs').classList.remove('show');if(name==='home')initHome();if(name==='wrong')initWrong();if(name==='practice'||name==='random'||name==='exam'||name==='baoming')loadSelection(name)}
@@ -388,6 +407,19 @@ function getSelectedQuestions(mode){
   return pool;
 }
 
+function practiceMapHtml(pool){
+  var done=0;for(var i=0;i<pool.length;i++){if(state.done[qIndexOf(pool[i])])done++}
+  var html='<div class="qmap-wrap"><div class="qmap-stat">已练 <strong style="color:var(--success)">'+done+'</strong> 题 · 未练 <strong>'+(pool.length-done)+'</strong> 题</div>'
+   +'<div class="qmap-legend"><i class="done"></i>已练<i></i>未练 · 点题号可直接从该题开始</div>'
+   +'<div class="qmap"><div class="qmap-grid">';
+  for(var j=0;j<pool.length;j++){
+    var d=state.done[qIndexOf(pool[j])];
+    html+='<button type="button" class="qmap-item'+(d?' done':'')+'" onclick="startPracticeAt('+j+')">'+(j+1)+'</button>';
+  }
+  html+='</div></div>';
+  html+='<div class="qmap-jump">从第 <input id="startIdx_practice" type="number" min="1" max="'+pool.length+'" value="1" inputmode="numeric"> 题开始 <button type="button" class="btn btn-outline" onclick="initPracticeFrom()">从该题开始</button></div></div>';
+  return html;
+}
 function updateSummary(mode){
   var pool=getSelectedQuestions(mode);
   var s=state.sel[mode];
@@ -413,7 +445,9 @@ function updateSummary(mode){
     sumDiv.style.display='block';actDiv.style.display='none';
   }else{
     var bmCount=0;for(var bi=0;bi<pool.length;bi++){if(pool[bi].g==='保命题')bmCount++}
-    sumDiv.innerHTML='<div class="pro-summary">已选题目：<strong>'+pool.length+'</strong> 题<span style="margin-left:12px;color:var(--muted);font-size:13px;">其中保命题 <strong style="font-size:15px;color:var(--warning);">'+bmCount+'</strong> 题</span></div>';
+    var sumHtml='<div class="pro-summary">已选题目：<strong>'+pool.length+'</strong> 题<span style="margin-left:12px;color:var(--muted);font-size:13px;">其中保命题 <strong style="font-size:15px;color:var(--warning);">'+bmCount+'</strong> 题</span></div>';
+    if(mode==='practice')sumHtml+=practiceMapHtml(pool);
+    sumDiv.innerHTML=sumHtml;
     sumDiv.style.display='block';
     var actHtml='';
     if(mode==='home')actHtml='<button class="btn btn-primary" onclick="homeStart(\'practice\')">开始顺序练习</button> <button class="btn btn-primary" onclick="homeStart(\'random\')">开始随机练习</button> <button class="btn btn-primary" onclick="homeStart(\'exam\')">开始模拟考试</button> <button class="btn btn-success" onclick="homeStart(\'baoming\')">开始保命题练习</button>';
@@ -438,7 +472,7 @@ function homeStart(mode){
   else if(mode==='baoming'){var bmPool=pool.filter(function(q){return q.g==='保命题'});if(bmPool.length===0){toast('所选范围没有保命题');return}document.getElementById('proSelector_baoming').style.display='none';state.baoming.list=bmPool;state.baoming.idx=0;slideDir='right';renderBaoming()}
 }
 function backToSelection(mode){
-  document.getElementById('proSelector_'+mode).style.display='';
+  document.getElementById('proSelector_'+mode).style.display='';if(mode==='practice')updateSummary('practice');
   document.getElementById(mode+'Area').innerHTML='';
   if(mode==='exam'&&state.exam.timer){clearInterval(state.exam.timer);state.exam.timer=null}
 }
@@ -458,7 +492,7 @@ function buildExamPool(pool){
 
 function initExam(){var pool=getSelectedQuestions('exam');if(pool.length===0){toast('请先完成选择');return}var examPool=buildExamPool(pool);if(examPool.length===0){toast('题目不足');return}state.exam.list=examPool;state.exam.idx=0;state.exam.answers={};state.exam.timeLeft=60*60;state.exam.submitted=false;document.getElementById('proSelector_exam').style.display='none';renderExam();startExamTimer()}
 
-function startPractice(pool){
+function startPractice(pool,startGlobal){
   if(!pool.length){toast('请先完成选择');return}
   var pcEl=document.getElementById('pc');
   var count=pcEl?parseInt(pcEl.value):10;
@@ -471,7 +505,12 @@ function startPractice(pool){
   var savedTotal=parseInt(safeGet('practiceTotal')||'0');
   var savedGlobal=parseInt(safeGet('practiceGlobalIdx')||'0');
   var savedBatch=parseInt(safeGet('practiceBatchSize')||'0');
-  if(savedTotal===pool.length && savedGlobal>=0 && savedGlobal<pool.length && savedBatch===count){
+  if(typeof startGlobal==='number'&&startGlobal>=0&&startGlobal<pool.length){
+    var off0=Math.floor(startGlobal/count)*count;
+    state.practice.offset=off0;
+    state.practice.list=pool.slice(off0,Math.min(off0+count,pool.length));
+    state.practice.idx=startGlobal-off0;
+  }else if(savedTotal===pool.length && savedGlobal>=0 && savedGlobal<pool.length && savedBatch===count){
     var off=Math.floor(savedGlobal/count)*count;
     state.practice.offset=off;
     state.practice.list=pool.slice(off,Math.min(off+count,pool.length));
@@ -482,9 +521,46 @@ function startPractice(pool){
     state.practice.list=pool.slice(0,count);
     state.practice.idx=0;
   }
-  slideDir='right';renderPractice();
+  slideDir='right';renderPractice();savePracticePos();
 }
 function initPractice(){var pool=getSelectedQuestions('practice');if(pool.length===0){toast('请先完成选择');return}startPractice(pool)}
+function startPracticeAt(g){
+  var pool=getSelectedQuestions('practice');
+  if(!pool.length){toast('请先完成选择');return}
+  if(g<0||g>=pool.length)return;
+  startPractice(pool,g);
+}
+function initPracticeFrom(){
+  var pool=getSelectedQuestions('practice');
+  if(!pool.length){toast('请先完成选择');return}
+  var inp=document.getElementById('startIdx_practice');
+  var n=inp?parseInt(inp.value):NaN;
+  if(!n||n<1||n>pool.length){toast('请输入 1-'+pool.length+' 之间的题号');return}
+  startPractice(pool,n-1);
+}
+function jumpPracticeTo(g){
+  var pr=state.practice;
+  if(!pr.fullPool||!pr.fullPool.length)return;
+  if(g<0||g>=pr.fullPool.length)return;
+  var count=pr.batchSize||10;
+  var off=Math.floor(g/count)*count;
+  slideDir=(g>pr.offset+pr.idx)?'right':'left';
+  pr.offset=off;
+  pr.list=pr.fullPool.slice(off,Math.min(off+count,pr.fullPool.length));
+  pr.idx=g-off;
+  var selEl=document.getElementById('proSelector_practice');if(selEl)selEl.style.display='none';
+  renderPractice();savePracticePos();
+}
+function jumpPractice(){
+  var inp=document.getElementById('jumpIdx_practice');
+  if(!inp)return;
+  var pr=state.practice;
+  if(!pr.fullPool.length)return;
+  var n=parseInt(inp.value);
+  if(!n||n<1||n>pr.fullPool.length){toast('请输入 1-'+pr.fullPool.length+' 之间的题号');return}
+  jumpPracticeTo(n-1);
+}
+
 function savePracticePos(){
   var pr=state.practice;
   if(pr.list.length>0){
@@ -502,7 +578,7 @@ function renderPractice(){
   var globalIdx=pr.offset+idx;var total=pr.fullPool.length;
   var atEnd=globalIdx>=total-1;
   var nextLabel=(idx>=pr.list.length-1&&!atEnd)?'下一组':'下一题';
-  var nav='<div class="q-actions" style="margin-top:16px;"><button class="btn btn-outline" onclick="prevPractice()" '+(globalIdx===0?'disabled':'')+'>上一题</button><button class="btn btn-primary" onclick="nextPractice()" '+(atEnd?'disabled':'')+'>'+nextLabel+'</button><button class="btn btn-outline" onclick="backToSelection(\'practice\')">重选题目数量</button></div>';
+  var nav='<div class="q-actions" style="margin-top:16px;"><button class="btn btn-outline" onclick="prevPractice()" '+(globalIdx===0?'disabled':'')+'>上一题</button><button class="btn btn-primary" onclick="nextPractice()" '+(atEnd?'disabled':'')+'>'+nextLabel+'</button><span class="jump-wrap">跳到 <input id="jumpIdx_practice" type="number" min="1" max="'+total+'" value="'+(globalIdx+1)+'" inputmode="numeric"> 题 <button class="btn btn-outline" onclick="jumpPractice()">跳转</button></span><button class="btn btn-outline" onclick="backToSelection(\'practice\')">重选题目数量</button></div>';
   var html=progressHtml(globalIdx,total)+renderQuestion(q,'practice',nav);
   area.innerHTML=html;
   var card=area.querySelector('.q-card');
@@ -641,8 +717,8 @@ function renderQuestion(q,mode,navHtml){
 function optTouchStart(e,el){var t=e.changedTouches&&e.changedTouches[0];if(t){el._tapX=t.clientX;el._tapY=t.clientY}}
 function optTouchEnd(e,mode,val,el){var t=e.changedTouches&&e.changedTouches[0];if(!t||el._tapX==null)return;var dx=Math.abs(t.clientX-el._tapX),dy=Math.abs(t.clientY-el._tapY);el._tapX=null;if(dx>12||dy>12)return;if(e.cancelable)e.preventDefault();el._tapAt=Date.now();selectAnswer(mode,val,el)}
 function optClick(mode,val,el){if(el._tapAt&&Date.now()-el._tapAt<800)return;selectAnswer(mode,val,el)}
-function selectAnswer(mode,val,el){var q=mode==='practice'?state.practice.list[state.practice.idx]:mode==='random'?state.random.list[state.random.idx]:mode==='exam'?state.exam.list[state.exam.idx]:mode==='baoming'?state.baoming.list[state.baoming.idx]:null;if(!q)return;if(mode==='exam'&&state.exam.submitted)return;if(q.t==='多选题'){if(!multiSelected[mode])multiSelected[mode]=[];var idx=multiSelected[mode].indexOf(val);if(idx>=0){multiSelected[mode].splice(idx,1);el.classList.remove('selected')}else{multiSelected[mode].push(val);el.classList.add('selected')}if(mode==='exam')state.exam.answers[state.exam.idx]=multiSelected[mode].sort().join('');return}document.querySelectorAll('#opts-'+mode+' .q-opt').forEach(function(o){o.classList.remove('selected','correct','wrong')});el.classList.add('selected');if(mode==='exam'){state.exam.answers[state.exam.idx]=val;return}var correct=isCorrectAnswer(q,val);var qid=QUESTIONS.indexOf(q);if(correct){el.classList.add('correct');if(mode==='practice'&&state.practice.isWrong){state.wrongCorrectCount[qid]=(state.wrongCorrectCount[qid]||0)+1;safeSet('wrongCorrectCount',JSON.stringify(state.wrongCorrectCount));if(state.wrongCorrectCount[qid]>=2){removeWrong(qid);toast('答对两次，已从错题本移出！')}else{toast('答对'+state.wrongCorrectCount[qid]+'次，再答对1次即移出错题本')}}else{removeWrong(qid)}}else{el.classList.add('wrong');saveWrong(qid);var ans=q.a.trim();document.querySelectorAll('#opts-'+mode+' .q-opt').forEach(function(o){if(o.dataset.val===ans)o.classList.add('correct')})}var ad=document.getElementById('ans-'+mode);if(ad)ad.style.display=''}
-function confirmMulti(mode){var q=mode==='practice'?state.practice.list[state.practice.idx]:mode==='random'?state.random.list[state.random.idx]:mode==='baoming'?state.baoming.list[state.baoming.idx]:null;if(!q)return;var sel=(multiSelected[mode]||[]).sort().join('');var correct=isCorrectAnswer(q,sel);var qid=QUESTIONS.indexOf(q);if(correct){toast('回答正确！');removeWrong(qid)}else{toast('回答错误，正确答案：'+q.a);saveWrong(qid);document.querySelectorAll('#opts-'+mode+' .q-opt').forEach(function(o){o.classList.remove('correct','wrong');if(q.a.indexOf(o.dataset.val)>=0)o.classList.add('correct');if(sel.indexOf(o.dataset.val)>=0&&q.a.indexOf(o.dataset.val)<0)o.classList.add('wrong')})}var ad=document.getElementById('ans-'+mode);if(ad)ad.style.display=''}
+function selectAnswer(mode,val,el){var q=mode==='practice'?state.practice.list[state.practice.idx]:mode==='random'?state.random.list[state.random.idx]:mode==='exam'?state.exam.list[state.exam.idx]:mode==='baoming'?state.baoming.list[state.baoming.idx]:null;if(!q)return;if(mode==='exam'&&state.exam.submitted)return;if(mode==='practice'||mode==='random'||mode==='baoming')markDone(q);if(q.t==='多选题'){if(!multiSelected[mode])multiSelected[mode]=[];var idx=multiSelected[mode].indexOf(val);if(idx>=0){multiSelected[mode].splice(idx,1);el.classList.remove('selected')}else{multiSelected[mode].push(val);el.classList.add('selected')}if(mode==='exam')state.exam.answers[state.exam.idx]=multiSelected[mode].sort().join('');return}document.querySelectorAll('#opts-'+mode+' .q-opt').forEach(function(o){o.classList.remove('selected','correct','wrong')});el.classList.add('selected');if(mode==='exam'){state.exam.answers[state.exam.idx]=val;return}var correct=isCorrectAnswer(q,val);var qid=QUESTIONS.indexOf(q);if(correct){el.classList.add('correct');if(mode==='practice'&&state.practice.isWrong){state.wrongCorrectCount[qid]=(state.wrongCorrectCount[qid]||0)+1;safeSet('wrongCorrectCount',JSON.stringify(state.wrongCorrectCount));if(state.wrongCorrectCount[qid]>=2){removeWrong(qid);toast('答对两次，已从错题本移出！')}else{toast('答对'+state.wrongCorrectCount[qid]+'次，再答对1次即移出错题本')}}else{removeWrong(qid)}}else{el.classList.add('wrong');saveWrong(qid);var ans=q.a.trim();document.querySelectorAll('#opts-'+mode+' .q-opt').forEach(function(o){if(o.dataset.val===ans)o.classList.add('correct')})}var ad=document.getElementById('ans-'+mode);if(ad)ad.style.display=''}
+function confirmMulti(mode){var q=mode==='practice'?state.practice.list[state.practice.idx]:mode==='random'?state.random.list[state.random.idx]:mode==='baoming'?state.baoming.list[state.baoming.idx]:null;if(!q)return;if(mode==='practice'||mode==='random'||mode==='baoming')markDone(q);var sel=(multiSelected[mode]||[]).sort().join('');var correct=isCorrectAnswer(q,sel);var qid=QUESTIONS.indexOf(q);if(correct){toast('回答正确！');removeWrong(qid)}else{toast('回答错误，正确答案：'+q.a);saveWrong(qid);document.querySelectorAll('#opts-'+mode+' .q-opt').forEach(function(o){o.classList.remove('correct','wrong');if(q.a.indexOf(o.dataset.val)>=0)o.classList.add('correct');if(sel.indexOf(o.dataset.val)>=0&&q.a.indexOf(o.dataset.val)<0)o.classList.add('wrong')})}var ad=document.getElementById('ans-'+mode);if(ad)ad.style.display=''}
 function toggleAnswer(mode){var d=document.getElementById('ans-'+mode);if(d)d.style.display=d.style.display==='none'?'':'none'}
 function renderExamReview(q,i,ans,ok){var tc=q.t==='单选题'?'type-danxuan':q.t==='多选题'?'type-duoxuan':q.t==='判断题'?'type-panduan':'type-jianda';var html='<div class="card"><div><span class="q-badge '+tc+'">'+q.t+'</span><span class="q-badge '+(ok?'type-panduan':'type-duoxuan')+'" style="margin-left:8px;">'+(ok?'正确':'错误')+'</span></div><div class="q-cat">'+q.ac+(q.sp?' / '+q.sp:'')+'</div><div class="q-text" style="font-size:15px;">'+(i+1)+'. '+escapeHtml(q.q)+'</div>';if(q.o){var opts=parseOptions(q.o);var ca=q.a.trim();opts.forEach(function(opt){var ic=ca.indexOf(opt.label)>=0;var iu=ans&&ans.indexOf(opt.label)>=0;var cls=ic?'correct':(iu&&!ic?'wrong':'');html+='<div class="q-opt '+cls+'"><div class="marker">'+opt.label+'</div><div class="opt-text">'+escapeHtml(opt.text)+'</div></div>'})}html+='<div class="q-answer"><span class="ans-label">正确答案:</span> <span class="ans-text">'+q.a+'</span>'+(ans?'<span style="margin-left:16px;">你的答案: '+ans+'</span>':'<span style="margin-left:16px;color:var(--danger);">未作答</span>')+'</div>';html+=tipHtml(q);if(q.e)html+='<div class="q-explain"><div class="exp-label">解析</div><div class="exp-text">'+escapeHtml(q.e)+'</div></div>';html+='</div>';return html}
 
